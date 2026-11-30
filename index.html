@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sevgi ✨</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body, html {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at center, #140718 0%, #050208 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #hint {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255, 220, 235, 0.55);
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    pointer-events: none;
+    animation: pulse 2.2s infinite ease-in-out;
+    text-align: center;
+    width: 90%;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 0.85; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="hint">Ekrana Dokun ✨</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let width, height, dpr;
+const PARTICLE_COUNT = 1300; // Mobil akıcılık için optimize edildi
+let particles = [];
+let targetPoints = [];
+let currentStage = 0;
+let angleY = 0;
+let time = 0;
+
+// Dokunmatik / Fare etkileşimi
+let pointer = { x: -9999, y: -9999, active: false };
+
+// Renk Paletleri (Altın, Yakut, Gül Kurusu, Beyaz Işıltı)
+const palettes = [
+  ['#ff2a6d', '#ff5e8e', '#ffb3c6', '#ffd166'], // Kalp (Yakut & Altın)
+  ['#ffd166', '#fca311', '#ff758f', '#ffffff'], // SEVGİ (Altın & Pembe)
+  ['#ff4d6d', '#ff8fa3', '#fff0f3', '#ffd166'], // İYİ Kİ VARSIN
+  ['#c77dff', '#ff758f', '#ffd166', '#90e0ef']  // Galaksi / Sonsuzluk
+];
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.scale(dpr, dpr);
+  generateTargets(currentStage);
+}
+
+// 1. Şekil: 3D Kalp Oluşturucu
+function getHeartPoints() {
+  const pts = [];
+  const scale = Math.min(width, height) * 0.022;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const t = Math.random() * Math.PI * 2;
+    // Kalp içine dolgunluk vermek için rastgele yarıçap çarpanı
+    const r = Math.pow(Math.random(), 0.45);
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    const z = (Math.random() - 0.5) * 10 * (1 - r * 0.5);
+    pts.push({
+      x: x * scale * r,
+      y: y * scale * r,
+      z: z * scale * 0.8
+    });
+  }
+  return pts;
+}
+
+// 2 & 3. Şekil: Metinden 3D Nokta Çıkarıcı ("SEVGİ", "İYİ Kİ VARSIN")
+function getTextPoints(textLines) {
+  const offCanvas = document.createElement('canvas');
+  const offCtx = offCanvas.getContext('2d');
+  offCanvas.width = width;
+  offCanvas.height = height;
+
+  const baseSize = textLines.length > 1
+    ? Math.min(width * 0.13, 68)
+    : Math.min(width * 0.22, 115);
+
+  offCtx.fillStyle = '#fff';
+  offCtx.textAlign = 'center';
+  offCtx.textBaseline = 'middle';
+  offCtx.font = `900 ${baseSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+
+  const lineHeight = baseSize * 1.25;
+  const startY = height / 2 - ((textLines.length - 1) * lineHeight) / 2;
+
+  textLines.forEach((line, idx) => {
+    offCtx.fillText(line, width / 2, startY + idx * lineHeight);
+  });
+
+  const imgData = offCtx.getImageData(0, 0, width, height).data;
+  const sampled = [];
+  const step = Math.max(3, Math.floor(Math.min(width, height) / 140));
+
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const alpha = imgData[(y * width + x) * 4 + 3];
+      if (alpha > 128) {
+        sampled.push({
+          x: x - width / 2,
+          y: y - height / 2,
+          z: (Math.random() - 0.5) * 28
+        });
+      }
+    }
+  }
+
+  const pts = [];
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    if (sampled.length > 0) {
+      const p = sampled[i % sampled.length];
+      pts.push({
+        x: p.x + (Math.random() - 0.5) * 3,
+        y: p.y + (Math.random() - 0.5) * 3,
+        z: p.z
+      });
+    } else {
+      pts.push({ x: 0, y: 0, z: 0 });
+    }
+  }
+  return pts;
+}
+
+// 4. Şekil: 3D Sonsuzluk Halkası / Galaksi
+function getInfinityPoints() {
+  const pts = [];
+  const scale = Math.min(width, height) * 0.34;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const t = (i / PARTICLE_COUNT) * Math.PI * 2;
+    const spread = (Math.random() - 0.5) * 26;
+    const denom = 1 + Math.sin(t) * Math.sin(t);
+    const x = (scale * Math.cos(t)) / denom;
+    const y = (scale * Math.sin(t) * Math.cos(t)) / denom;
+    const z = Math.sin(t * 3) * 45 + (Math.random() - 0.5) * 25;
+    pts.push({
+      x: x + spread,
+      y: y + spread,
+      z: z
+    });
+  }
+  return pts;
+}
+
+function generateTargets(stage) {
+  if (stage === 0) targetPoints = getHeartPoints();
+  else if (stage === 1) targetPoints = getTextPoints(['SEVGİ']);
+  else if (stage === 2) targetPoints = getTextPoints(['İYİ Kİ', 'VARSIN']);
+  else targetPoints = getInfinityPoints();
+
+  const currentPalette = palettes[stage % palettes.length];
+  particles.forEach((p, i) => {
+    p.tx = targetPoints[i].x;
+    p.ty = targetPoints[i].y;
+    p.tz = targetPoints[i].z;
+    p.color = currentPalette[i % currentPalette.length];
+  });
+}
+
+class Particle {
+  constructor() {
+    this.x = (Math.random() - 0.5) * width;
+    this.y = (Math.random() - 0.5) * height;
+    this.z = (Math.random() - 0.5) * 300;
+    this.tx = 0;
+    this.ty = 0;
+    this.tz = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.size = Math.random() * 2.1 + 1.1;
+    this.color = '#ff2a6d';
+    this.sparkleOffset = Math.random() * Math.PI * 2;
+  }
+
+  update(rotY, beatScale) {
+    // 3D Y Ekseni Dönüşü
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+
+    let rx = this.tx * cosY - this.tz * sinY;
+    let rz = this.tz * cosY + this.tx * sinY;
+    let ry = this.ty;
+
+    // Kalp aşamasında hafif nabız efekti
+    if (currentStage === 0) {
+      rx *= beatScale;
+      ry *= beatScale;
+      rz *= beatScale;
+    }
+
+    // Hedefe yumuşak çekim (Spring fiziği)
+    const ease = 0.065;
+    this.vx += (rx - this.x) * ease;
+    this.vy += (ry - this.y) * ease;
+    this.vz += (rz - this.z) * ease;
+
+    // Sürtünme
+    this.vx *= 0.82;
+    this.vy *= 0.82;
+    this.vz *= 0.82;
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.z += this.vz;
+
+    // Perspektif Projeksiyonu
+    const fov = 420;
+    const scale = fov / (fov + this.z + 180);
+    const screenX = width / 2 + this.x * scale;
+    const screenY = height / 2 + this.y * scale;
+
+    // Parmağa dokununca kaçışma efekti
+    if (pointer.active) {
+      const dx = screenX - pointer.x;
+      const dy = screenY - pointer.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 85) {
+        const force = (85 - dist) / 85;
+        this.vx += (dx / dist) * force * 6;
+        this.vy += (dy / dist) * force * 6;
+      }
+    }
+
+    return { screenX, screenY, scale };
+  }
+
+  draw(proj) {
+    if (proj.scale <= 0) return;
+    const alpha = Math.min(1, Math.max(0.25, proj.scale * (0.7 + 0.3 * Math.sin(time * 4 + this.sparkleOffset))));
+    const radius = this.size * proj.scale;
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(proj.screenX, proj.screenY, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Başlangıç
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  particles.push(new Particle());
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Aşama Değiştirme (Tıklama / Dokunma)
+let touchStartX = 0, touchStartY = 0;
+
+window.addEventListener('pointerdown', (e) => {
+  pointer.active = true;
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  touchStartX = e.clientX;
+  touchStartY = e.clientY;
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (pointer.active) {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  pointer.active = false;
+  const moveDist = Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY);
+  // Eğer sürükleme değil de dokunma ise şekli değiştir
+  if (moveDist < 15) {
+    currentStage = (currentStage + 1) % 4;
+    // Patlama efekti vererek dağılmalarını sağla
+    particles.forEach(p => {
+      p.vx += (Math.random() - 0.5) * 28;
+      p.vy += (Math.random() - 0.5) * 28;
+      p.vz += (Math.random() - 0.5) * 28;
+    });
+    generateTargets(currentStage);
+
+    if (currentStage === 1) hint.textContent = 'Sevgi ✨';
+    else if (currentStage === 2) hint.textContent = 'İyi ki varsın ❤️';
+    else if (currentStage === 3) hint.textContent = 'Sonsuza dek ∞';
+    else hint.textContent = 'Ekrana Dokun ✨';
+  }
+});
+
+// Ana Animasyon Döngüsü
+function animate() {
+  time += 0.02;
+
+  // Hafif iz bırakma efekti (Glow hissi için)
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = '#07030c';
+  ctx.fillRect(0, 0, width, height);
+
+  // Parlak ışık birleşimi
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Yazı aşamalarında daha okunaklı olması için açıyı hafif sağa-sola salla, kalpte tam döndür
+  if (currentStage === 0 || currentStage === 3) {
+    angleY += 0.015;
+  } else {
+    angleY = Math.sin(time * 0.8) * 0.25;
+  }
+
+  // Kalp atışı ritmi
+  const beatScale = 1 + Math.pow(Math.sin(time * 3), 6) * 0.08;
+
+  for (let i = 0; i < particles.length; i++) {
+    const proj = particles[i].update(angleY, beatScale);
+    particles[i].draw(proj);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+</body>
+</html>
